@@ -3,8 +3,13 @@ set -Eeuo pipefail
 exec 9>/opt/gap-erp/shared/deploy.lock
 flock -n 9 || { echo 'Deploy already running'; exit 1; }
 cd /opt/gap-erp/current
+before=$(git rev-parse HEAD)
 git fetch origin main
 git merge --ff-only origin/main
+if [ "$before" != "$(git rev-parse HEAD)" ]; then
+  # The invoked script may have changed when the checkout was updated.
+  exec /bin/bash "$0" "$@"
+fi
 docker network inspect gap-erp-front >/dev/null 2>&1 || docker network create --driver overlay --attachable gap-erp-front
 docker compose -f deploy/production/compose.yml config --quiet
 docker compose -f deploy/production/compose.yml build
