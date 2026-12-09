@@ -3,9 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { erpKeys, fetchMeta, type ErpMeta, type Resource } from "@/lib/erp/api";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuthSession } from "@/hooks/auth/use-auth-session";
 
 export function useErpMeta() {
-  return useQuery({ queryKey: erpKeys.meta, queryFn: fetchMeta, staleTime: 5 * 60_000 });
+  const { data: user } = useAuthSession();
+  return useQuery({ queryKey: erpKeys.meta, queryFn: fetchMeta, staleTime: 5 * 60_000, enabled: !!user?.tenantId });
 }
 
 /** Resolve o recurso pela chave da rota e entrega meta+recurso (ou mensagens de erro). */

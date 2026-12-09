@@ -22,7 +22,7 @@ export interface FeatureWithPermissions extends FeatureRecord {
 }
 
 export function listTenants(): Promise<TenantRecord[]> {
-  return apiJson<TenantRecord[]>('/admin/tenants');
+  return listAll<TenantRecord>('/admin/tenants');
 }
 
 export function createTenant(input: {
@@ -46,11 +46,11 @@ export function updateTenant(
 }
 
 export function listFeatures(): Promise<FeatureRecord[]> {
-  return apiJson<FeatureRecord[]>('/admin/features');
+  return listAll<FeatureRecord>('/admin/features');
 }
 
 export function getTenantFeatures(tenantId: string): Promise<FeatureWithPermissions[]> {
-  return apiJson<FeatureWithPermissions[]>(`/admin/tenants/${tenantId}/features`);
+  return listAll<FeatureWithPermissions>(`/admin/tenants/${tenantId}/features`);
 }
 
 export function setTenantFeatures(
@@ -65,8 +65,17 @@ export function setTenantFeatures(
 
 /** Os endpoints de listagem são paginados ({ data, meta }); aceita também array puro. */
 async function listAll<T>(path: string): Promise<T[]> {
-  const body = await apiJson<T[] | { data: T[] }>(`${path}?size=100`);
-  return Array.isArray(body) ? body : body.data;
+  const results: T[] = [];
+  let page = 1;
+  let totalPages = 1;
+  do {
+    const body = await apiJson<T[] | { data: T[]; meta: { totalPages: number } }>(`${path}?size=100&page=${page}`);
+    if (Array.isArray(body)) return body;
+    results.push(...body.data);
+    totalPages = body.meta.totalPages;
+    page++;
+  } while (page <= totalPages);
+  return results;
 }
 
 export function listTenantUsers(): Promise<TenantUserListItem[]> {

@@ -2,6 +2,7 @@
 
 import { useAuthSession } from "@/hooks/auth/use-auth-session";
 import { Dashboard } from "@/components/erp/dashboard";
+import Link from "next/link";
 
 export function AppHello() {
   const { data: user } = useAuthSession();
@@ -14,7 +15,13 @@ export function AppHello() {
         </h1>
         <p className="text-sm text-muted-foreground">Bem-vindo à sua conta.</p>
       </div>
-      <Dashboard />
+      {user?.tenantId ? (
+        <Dashboard />
+      ) : user ? (
+        <p className="text-muted-foreground">
+          Gerencie as empresas em <Link href="/app/admin/tenants" className="underline">Empresas</Link>.
+        </p>
+      ) : null}
     </div>
   );
 }
