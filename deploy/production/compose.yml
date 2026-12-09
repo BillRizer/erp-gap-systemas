@@ -1,0 +1,83 @@
+name: gap-erp
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    env_file: /opt/gap-erp/shared/app.env
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    env_file: /opt/gap-erp/shared/app.env
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis:/data
+    networks: [backend]
+  s3:
+    image: quay.io/minio/minio:RELEASE.2025-02-18T16-25-55Z
+    restart: unless-stopped
+    env_file: /opt/gap-erp/shared/app.env
+    command: server /data --console-address :9001
+    volumes:
+      - s3:/data
+    networks: [backend]
+  api:
+    image: gap-erp-api:local
+    build:
+      context: ../../apps
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: /opt/gap-erp/shared/app.env
+    environment:
+      PORT: 3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      backend:
+      front:
+        aliases: [gap-erp-api]
+  worker:
+    image: gap-erp-worker:local
+    build:
+      context: ../../apps
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    env_file: /opt/gap-erp/shared/app.env
+    environment:
+      PORT: 3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [backend]
+  web:
+    image: gap-erp-web:local
+    build:
+      context: ../../apps
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://erp.nayarasantos.com.br/api
+    restart: unless-stopped
+    environment:
+      INTERNAL_API_URL: http://api:3001
+    networks:
+      backend:
+      front:
+        aliases: [gap-erp-web]
+volumes:
+  postgres:
+  redis:
+  s3:
+networks:
+  backend:
+    internal: false
+  front:
+    external: true
+    name: gap-erp-front

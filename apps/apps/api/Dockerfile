@@ -50,9 +50,6 @@ RUN for i in 1 2 3 4 5; do apk update && apk add --no-cache postgresql-client &&
 
 COPY --from=installer /app .
 
-# Env file para o ConfigModule carregar no startup
-COPY --from=builder /app/.env.api.prod /app/.env
-
 # Entrypoint: espera Postgres, executa migrations e seeds, depois inicia a API
 COPY apps/api/docker-entrypoint.sh /app/apps/api/docker-entrypoint.sh
 RUN chmod +x /app/apps/api/docker-entrypoint.sh

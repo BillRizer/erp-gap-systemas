@@ -13,8 +13,6 @@ echo "Postgres is ready."
 if [ "$NODE_ENV" = "production" ] || [ "$NODE_ENV" = "prod" ]; then
   echo "Running PRODUCTION migrations..."
   node apps/api/dist/scripts/run-migrations.js
-  echo "Running seeds (idempotent dev user)..."
-  node apps/api/dist/scripts/seed-admin.js || true
 else
   echo "Building shared workspace packages..."
   pnpm --filter @repo/domain --filter @repo/shared build

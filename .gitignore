@@ -1,6 +1,7 @@
 **/*bot_*.session
 .env
 apps/.env.*.dev
+apps/.env.*.prod
 /**/.env
 .env.*.local
 !**/.env.example

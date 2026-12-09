@@ -55,6 +55,8 @@ COPY apps/web ./apps/web
 # Set build-time environment variables
 ARG NODE_ENV=production
 ENV NODE_ENV=$NODE_ENV
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 
 

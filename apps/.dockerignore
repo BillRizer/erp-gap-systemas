@@ -29,8 +29,8 @@ coverage/
 .env
 .env.*
 !.env.example
-!.env.api.*
-!.env.worker.*
+!.env.api.example
+!.env.worker.example
 
 # IDEs
 .idea/
