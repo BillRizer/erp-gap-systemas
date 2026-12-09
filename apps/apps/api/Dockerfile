@@ -52,7 +52,7 @@ COPY --from=installer /app .
 
 # Entrypoint: espera Postgres, executa migrations e seeds, depois inicia a API
 COPY apps/api/docker-entrypoint.sh /app/apps/api/docker-entrypoint.sh
-RUN chmod +x /app/apps/api/docker-entrypoint.sh
+RUN chmod -R a+rX /app
 
 # Don't run production as root (após entrypoint para chmod)
 RUN addgroup --system --gid 1001 expressjs

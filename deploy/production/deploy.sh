@@ -9,6 +9,20 @@ docker network inspect gap-erp-front >/dev/null 2>&1 || docker network create --
 docker compose -f deploy/production/compose.yml config --quiet
 docker compose -f deploy/production/compose.yml build
 docker compose -f deploy/production/compose.yml up -d --remove-orphans
+ready=false
+for attempt in $(seq 1 60); do
+  if docker compose -f deploy/production/compose.yml exec -T api node -e "require('http').get('http://127.0.0.1:3001/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))" >/dev/null 2>&1; then
+    ready=true
+    break
+  fi
+  sleep 3
+done
+if [ "$ready" != true ]; then
+  docker compose -f deploy/production/compose.yml logs --tail=50 api
+  exit 1
+fi
+worker_id=$(docker compose -f deploy/production/compose.yml ps -q worker)
+test "$(docker inspect -f '{{.State.Running}}' "$worker_id")" = true
 export GATEWAY_CONFIG_NAME="gap_erp_gateway_$(sha256sum deploy/production/nginx.conf | cut -c1-16)"
 docker stack deploy --detach=false -c deploy/production/gateway.yml gap-erp-gateway
 docker compose -f deploy/production/compose.yml ps

@@ -29,7 +29,8 @@ WORKDIR /app
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodejs
-USER nodejs
 COPY --from=installer /app .
+RUN chmod -R a+rX /app
+USER nodejs
 
 CMD node apps/worker/dist/main.js
