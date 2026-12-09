@@ -21,7 +21,7 @@ services:
       - redis:/data
     networks: [backend]
   s3:
-    image: quay.io/minio/minio:RELEASE.2025-02-18T16-25-55Z
+    image: ghcr.io/dream-faster/mirror/minio/minio:release.2025-02-18t16-25-55z
     restart: unless-stopped
     env_file: /opt/gap-erp/shared/app.env
     command: server /data --console-address :9001
