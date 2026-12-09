@@ -1,0 +1,89 @@
+---
+description: Multi-tenancy — tenant scoping, feature entitlements, permission model
+globs: apps/apps/api/src/tenants/**,apps/apps/api/src/authorization/**
+alwaysApply: false
+---
+
+# Multi-Tenancy Conventions
+
+## Model
+
+User-bound tenancy (`users.tenant_id`). Never accept tenant ID from client on tenant-scoped routes.
+
+### Permission Sources (UNION)
+
+| Source | Condition | Table path |
+|--------|-----------|------------|
+| Global group direct keys | `permission_groups.tenant_id IS NULL` | `permission_group_permissions` |
+| Tenant group feature keys | `permission_groups.tenant_id IS NOT NULL` | `permission_group_features` → `feature_permissions` |
+| Direct user grants | always | `user_permissions` |
+
+### Feature Entitlements
+
+```
+features (platform catalog)
+  └── feature_permissions (keys bundled per feature)
+
+tenants
+  └── tenant_features (which features a tenant can use)
+
+permission_groups (tenant_id NOT NULL = tenant-scoped)
+  └── permission_group_features (subset of tenant_features)
+```
+
+Admin assigns features to tenants. Tenant managers assign entitled features to groups.
+
+## TenantScopeGuard
+
+Controller-level guard (not global). Injects `req.tenantScopeId` from `user.tenantId`:
+
+```typescript
+@Controller('tenant')
+@UseGuards(TenantScopeGuard)
+@TenantScoped()
+export class TenantManagerController {
+  @Get('users')
+  @RequirePermission('tenant.users.read')
+  listUsers(@Req() req: TenantScopedRequest) {
+    return this.service.listTenantUsers(req.tenantScopeId!);
+  }
+}
+```
+
+**Admin routes** (`/admin/tenants/:id`) use explicit UUID params with `admin.tenants.*` permissions — never `TenantScopeGuard`.
+
+## tenantId Flow
+
+```
+JWT (tenantId) → LoadUserAuthorizationGuard (hydrate) → TenantScopeGuard (inject tenantScopeId) → Service
+```
+
+## Slug Uniqueness
+
+Partial unique indexes separate global vs tenant-scoped group slugs:
+
+```sql
+CREATE UNIQUE INDEX "UQ_permission_groups_system_slug"
+  ON "permission_groups" ("slug") WHERE "tenant_id" IS NULL;
+CREATE UNIQUE INDEX "UQ_permission_groups_tenant_slug"
+  ON "permission_groups" ("tenant_id", "slug") WHERE "tenant_id" IS NOT NULL;
+```
+
+## Set Operations (Replace Semantics)
+
+`setTenantFeatures`, `setGroupFeatures`, `setUserGroups` use **full replacement**: DELETE all rows → INSERT new set. Not diff/patch.
+
+## Cache Invalidation
+
+Any mutation to tenant features, groups, or user access **must** call:
+- `authorizationService.invalidateForUser(userId)` or `invalidateForUsers(userIds)`
+- `authorizationService.invalidateForGroup(groupId)` (resolves affected users)
+
+## Adding a Tenant-Scoped Feature Checklist
+
+1. Create `features` + `feature_permissions` rows in a migration
+2. Add permission keys to `permission-catalog.ts` + `@repo/domain` `PERMISSION_KEYS`
+3. Admin assigns feature to tenant via `PUT /admin/tenants/:id/features`
+4. Tenant manager assigns feature to groups via `PUT /tenant/groups/:id/features`
+5. Routes use `@RequirePermission('feature.action')` — entitlement checked at cache compute time
+6. Invalidate auth cache after any permission/feature mutation

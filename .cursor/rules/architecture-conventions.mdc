@@ -1,0 +1,126 @@
+---
+description: Modular monorepo and service-boundary conventions
+globs: apps/**,packages/**
+alwaysApply: true
+---
+
+# Architecture Conventions
+
+## Default Architecture
+
+This repository is a monorepo with a modular monolith as its default backend architecture.
+
+```text
+apps/
+├── apps/api       # HTTP API and domain modules
+├── apps/web       # Next.js frontend
+└── apps/worker    # asynchronous consumers
+packages/
+├── domain         # ports, domain records, and stable domain contracts
+├── shared         # serializable contracts, queue names, and events
+└── mail           # mail port and adapter
+```
+
+Do not introduce microservices or split the API into multiple deployables unless there is a concrete requirement for independent scaling, deployment, ownership, or data isolation.
+
+## Module Boundaries
+
+Backend business capabilities MUST live under `apps/apps/api/src/modules/{feature}`.
+
+Each module owns its controllers, services/use-cases, repositories, DTOs, entities, guards, decorators, and tests:
+
+```text
+src/modules/{feature}/
+├── {feature}.module.ts
+├── {feature}.controller.ts
+├── {feature}.service.ts
+├── use-cases/       # when orchestration or rules grow
+├── dto/
+├── entities/
+└── *.spec.ts
+```
+
+Rules:
+
+- Keep modules cohesive and organized around a business capability.
+- Controllers are transport adapters; keep business decisions out of them.
+- Services/use-cases contain business rules and orchestration.
+- Repositories contain persistence concerns only.
+- `common/` is for genuinely cross-cutting technical concerns, never business logic.
+- Every module should expose a small public API through its NestJS module exports and, when useful, a local `index.ts`.
+
+## Dependency Direction
+
+Allowed direction:
+
+```text
+controller → service/use-case → repository port → repository adapter → database
+                         └──────→ shared integration port/event
+```
+
+- A module MUST NOT import another module's internal files, entities, repositories, DTOs, or use-cases.
+- Cross-module collaboration MUST use an exported application service, a domain port, or a typed event/command.
+- Do not make repositories from one module query another module's tables directly.
+- Avoid circular dependencies. If two modules need each other, extract a stable port or event contract.
+- `AppModule` composes modules; it must not contain feature behavior.
+
+## Monorepo Package Boundaries
+
+- `@repo/domain`: framework-agnostic ports, records, value types, and stable domain contracts. No NestJS, TypeORM, browser, or infrastructure imports.
+- `@repo/shared`: serializable contracts shared across deployables, such as queue names, job payloads, commands, and events.
+- `@repo/mail`: mail provider ports, adapters, rendering, and mail-specific infrastructure.
+- Applications own their runtime wiring, controllers, database entities, migrations, and environment configuration.
+- Import shared packages through their package root barrels; do not use subpath imports.
+- Do not create a catch-all shared package or move unstable feature code into shared packages merely to avoid an import.
+
+## Data Ownership
+
+- The current modular monolith may use one PostgreSQL database.
+- Each module owns its tables and migrations conceptually, even when the database is shared.
+- Never couple modules through direct table access or shared TypeORM entities.
+- When a module becomes a separate service, move its entities, migrations, and database connection with it.
+- A service must access another service's data through an API, a port/adapter, or an event—not by reading its tables.
+
+## Async Boundaries
+
+- Use the API as the producer and `apps/apps/worker` as the consumer for heavy or asynchronous work.
+- Queue names, job names, payloads, and event schemas belong in `@repo/shared`.
+- Payloads MUST be serializable, versionable, and independent of framework classes.
+- Consumers must be idempotent when retries can repeat side effects.
+- Do not use a queue to hide a synchronous module dependency that should be an application service.
+
+## Preparing for Future Extraction
+
+Design a module so it could become an application without changing its business rules:
+
+- keep its data ownership explicit;
+- expose contracts instead of internal implementations;
+- avoid importing infrastructure from `@repo/domain`;
+- represent integration points as ports or typed events;
+- keep configuration and migrations local to the owning application/module;
+- document consistency and retry expectations for asynchronous interactions.
+
+When extraction is justified, create a new app under `apps/apps/{service-name}` and move the boundary deliberately. Do not split folders into services without defining API/event contracts, ownership, deployment, observability, and failure handling.
+
+## Adding a New Module
+
+1. Create `apps/apps/api/src/modules/{feature}`.
+2. Define the module's public application service and keep internals private.
+3. Add entities and migrations owned by that module.
+4. Add permission keys and tenant rules when applicable.
+5. Add co-located tests for services, controllers, and repositories.
+6. Import the module in `AppModule` only for composition.
+7. Add queue/event contracts to `@repo/shared` only when another app must consume them.
+8. Check that no module imports another module's internal path.
+
+## Extraction Checklist
+
+Before turning a module into a separate service, verify:
+
+- independent scaling or deployment is actually needed;
+- the module has a clear data owner;
+- all cross-module calls use explicit contracts;
+- database access is isolated;
+- queues/events have versioned, idempotent contracts;
+- authentication, authorization, tracing, logging, retries, and failure behavior are defined;
+- local development and CI can run the additional app.

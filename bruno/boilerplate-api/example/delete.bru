@@ -1,0 +1,15 @@
+meta {
+  name: Example / Delete
+  type: http
+  seq: 24
+}
+
+delete {
+  url: {{baseUrl}}/example/items/{{exampleId}}
+}
+
+tests {
+  test("deletes the item and returns HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

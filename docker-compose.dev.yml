@@ -1,0 +1,76 @@
+version: '3.8'
+services:
+  worker:
+    container_name: worker
+    build:
+      context: ./apps
+      dockerfile: ./apps/worker/Dockerfile.dev
+    restart: always
+    volumes:
+      - ./apps/apps/worker/src:/app/apps/worker/src:ro
+      - ./apps/packages/shared/src:/app/packages/shared/src:ro
+      - ./apps/packages/mail/src:/app/packages/mail/src:ro
+    command: sh -c 'pnpm --filter @repo/shared build && pnpm --filter worker dev'
+    env_file:
+      - ./apps/.env.worker.dev
+
+  web:
+    container_name: web
+    build:
+      context: ./apps
+      dockerfile: ./apps/web/Dockerfile.dev
+    ports:
+      - 3000:3000
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+      WATCHPACK_POLLING_INTERVAL: "500"
+      NEXT_TELEMETRY_DISABLED: "1"
+    volumes:
+      - ./apps/apps/web:/app/apps/web:cached
+      - /app/apps/web/node_modules
+      - ./apps/package.json:/app/package.json:ro
+      - ./apps/pnpm-lock.yaml:/app/pnpm-lock.yaml:ro
+      - ./apps/pnpm-workspace.yaml:/app/pnpm-workspace.yaml:ro
+      - ./apps/turbo.json:/app/turbo.json:ro
+      - web_next_cache:/app/apps/web/.next
+      - turbo_cache:/app/.turbo
+    command: pnpm turbo dev --filter=web... --no-daemon
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.web.rule=Host(`${WEB_DOMAIN}`)"
+      - "traefik.http.services.web.loadbalancer.server.port=3000"
+      - "traefik.http.routers.web.service=web"
+
+  api:
+    container_name: api
+    build:
+      context: ./apps
+      dockerfile: ./apps/api/Dockerfile.dev
+    depends_on:
+      database_postgres:
+        condition: service_healthy
+    restart: always
+    volumes:
+      - ./apps/apps/api/src:/app/apps/api/src:ro
+      - ./apps/packages/domain/src:/app/packages/domain/src:ro
+      - ./apps/packages/shared/src:/app/packages/shared/src:ro
+    ports:
+      - 3001:3001
+    env_file:
+      - ./apps/.env.api.dev
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api.rule=Host(`${API_DOMAIN}`)"
+      - "traefik.http.services.api.loadbalancer.server.port=3001"
+      - "traefik.http.routers.api.service=api"
+
+volumes:
+  web_next_cache:
+  turbo_cache:
+
+networks:
+  default:
+    name: ${APP_NETWORK_NAME}
+    external: true

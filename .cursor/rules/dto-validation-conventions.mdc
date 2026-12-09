@@ -1,0 +1,138 @@
+---
+description: DTO validation — Zod schemas, ZodValidationPipe, transform patterns
+globs: apps/apps/api/src/**/dto/**
+alwaysApply: false
+---
+
+# DTO Validation Conventions
+
+## Stack
+
+| Layer | Technology |
+|-------|------------|
+| HTTP request validation | **Zod** (`ZodValidationPipe`) |
+| Env config validation | **Joi** (`config/validation.ts`) |
+| Frontend forms | **Zod** (web app only) |
+
+> The API and the web app share the same validation library (Zod). DTOs are
+> Zod schemas plus an inferred type, never class-validator classes.
+
+## ZodValidationPipe
+
+A small custom pipe validates `@Body()` / `@Query()` payloads against a schema
+and throws `BadRequestException` with the flattened Zod issues on failure.
+
+```typescript
+// common/pipes/zod-validation.pipe.ts
+import { ArgumentMetadata, BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
+import { ZodSchema } from 'zod';
+
+@Injectable()
+export class ZodValidationPipe implements PipeTransform {
+  constructor(private readonly schema: ZodSchema) {}
+
+  transform(value: unknown, _metadata: ArgumentMetadata) {
+    const result = this.schema.safeParse(value);
+    if (!result.success) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+      });
+    }
+    return result.data;
+  }
+}
+```
+
+Wire it per-route via `@UsePipes(new ZodValidationPipe(schema))` or per-arg via
+`@Body(new ZodValidationPipe(schema))`. Zod's `.parse()` strips unknown keys by
+default (equivalent to `whitelist: true`); use `.strict()` to reject unknown
+keys (equivalent to `forbidNonWhitelisted: true`).
+
+## DTO Structure
+
+One schema + inferred type per action, co-located in `{feature}/dto/`. Export
+both the schema and the type from the same file:
+
+```typescript
+import { z } from 'zod';
+
+export const createItemSchema = z.object({
+  name: z.string().min(1).max(255),
+});
+
+export type CreateItemDto = z.infer<typeof createItemSchema>;
+```
+
+**Update DTOs** use `.partial()` (not duplicated optional fields):
+
+```typescript
+export const updateItemSchema = createItemSchema.partial();
+export type UpdateItemDto = z.infer<typeof updateItemSchema>;
+```
+
+## Common Patterns
+
+### Email normalization
+
+```typescript
+email: z.string().email().transform((v) => v.toLowerCase().trim()),
+```
+
+### Conditional validation
+
+Use `z.discriminatedUnion()` for conditional payloads:
+
+```typescript
+const sendTestEmailSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('raw'), subject: z.string(), body: z.string() }),
+  z.object({ kind: z.literal('template'), template: z.nativeEnum(EmailTemplateName) }),
+]);
+```
+
+### UUID arrays
+
+```typescript
+featureIds: z.array(z.string().uuid()),
+```
+
+### Route params
+
+Use `ParseUUIDPipe` on `:id` — not in the schema:
+
+```typescript
+@Get(':id')
+findOne(@Param('id', ParseUUIDPipe) id: string) {}
+```
+
+## DTO → Service → Repository Flow
+
+```
+Controller(@Body() dto) → Service(dto or destructured) → Repository(primitives or entity)
+```
+
+- DTOs (inferred types) never reach the repository layer directly
+- Services may declare inline input types rather than importing the DTO type
+- Repositories work with entities or primitive values
+
+## Error Response Shape
+
+`ZodValidationPipe` 400 response:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": ["email: Invalid email", "password: String must contain at least 8 character(s)"]
+}
+```
+
+## Creating a New DTO
+
+1. Create `{action}-{resource}.dto.ts` in `{feature}/dto/`
+2. Define a `z.object({...})` schema with constraints
+3. Export the schema and `z.infer` type from the same file
+4. Add `.transform()` for normalization (email lowercase, trim)
+5. Use `.partial()` for update DTOs; `z.discriminatedUnion()` for conditional fields
+6. Wire in controller: `@Body(new ZodValidationPipe(mySchema)) dto: MyDto`

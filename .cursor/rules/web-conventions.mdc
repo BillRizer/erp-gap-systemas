@@ -1,0 +1,160 @@
+---
+description: Next.js frontend conventions for apps/apps/web
+globs: apps/apps/web/**
+alwaysApply: false
+---
+
+# Web Frontend Conventions (Next.js 16 + React 19 + TanStack Query)
+
+## Structure
+
+```
+app/                          # Next.js App Router — ONLY routing, layouts, guards
+  {route}/
+    page.tsx                  # Thin: imports from /pages, wraps with guards/layouts
+    layout.tsx                # Auth/permission wrappers
+
+pages/                        # Complex page components with business logic
+  {domain}/
+    {domain}-page.tsx         # "use client" — orchestrates hooks + renders UI
+    components/               # Page-scoped subcomponents (dialogs, forms, tables)
+
+components/
+  ui/                         # Shared primitives (shadcn/Radix + CVA + Tailwind)
+  layout/                     # Shell, sidebar, nav
+  auth/                       # Guards (RequireAuth, GuestOnly)
+  shared/                     # Cross-domain reusable components
+
+hooks/
+  {domain}/
+    use-{domain}-queries.ts   # TanStack Query hooks (queries + mutations)
+    use-{domain}.ts           # Facade hook combining queries (optional)
+
+lib/
+  api/client.ts               # apiFetch + 401 refresh
+  {domain}/
+    api.ts                    # Plain async functions (fetch layer)
+    keys.ts                   # Query key factory
+    types.ts                  # Domain interfaces
+
+use-cases/
+  {domain}/
+    {action}.use-case.ts      # Pure business logic (no React, no hooks)
+    {action}.use-case.spec.ts # Vitest test
+```
+
+## Routing (`app/`)
+
+- Keep `page.tsx` thin — import the page component from `pages/`
+- Use `layout.tsx` for auth guards and permission wrappers
+- No inline business logic in route files
+
+```typescript
+// app/app/admin/users/page.tsx
+import { AdminUsersPage } from "@/pages/admin/admin-users-page";
+
+export default function Page() {
+  return <AdminUsersPage />;
+}
+```
+
+## Pages (`pages/`)
+
+- `"use client"` components that orchestrate hooks and render UI
+- Import TanStack hooks from `hooks/{domain}/`
+- Import use-cases for transformations/business rules
+- Split large subcomponents into `pages/{domain}/components/`
+
+## TanStack Query — Hooks Layer
+
+Isolate TanStack Query from use-cases. Hooks live in `hooks/{domain}/`:
+
+```typescript
+// hooks/admin/use-admin-queries.ts
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { adminKeys } from "@/lib/admin/keys";
+import { listUsers, createUser } from "@/lib/admin/api";
+
+export function useAdminUsers() {
+  return useQuery({
+    queryKey: adminKeys.users(),
+    queryFn: listUsers,
+  });
+}
+
+export function useCreateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: createUser,
+    onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.users() }),
+  });
+}
+```
+
+## Use-Cases (pure logic, testable)
+
+- Plain functions/classes — NO React, NO hooks, NO TanStack
+- Receive data as input, return transformed output or decisions
+- Co-located `.spec.ts` test
+
+```typescript
+// use-cases/admin/format-user-display.use-case.ts
+export function formatUserDisplay(user: UserWithProfile) {
+  return {
+    fullName: `${user.profile.firstName} ${user.profile.lastName}`,
+    initials: `${user.profile.firstName[0]}${user.profile.lastName[0]}`,
+    canBeDeleted: user.role !== "owner",
+  };
+}
+```
+
+```typescript
+// use-cases/admin/format-user-display.use-case.spec.ts
+import { describe, it, expect } from "vitest";
+import { formatUserDisplay } from "./format-user-display.use-case";
+
+describe("formatUserDisplay", () => {
+  it("should prevent owner deletion", () => {
+    const result = formatUserDisplay(ownerUser);
+    expect(result.canBeDeleted).toBe(false);
+  });
+});
+```
+
+## Shared Components
+
+- Priorize reutilizar `components/ui/` e `components/shared/` antes de criar novos
+- Componentes genéricos (DataTable, ConfirmDialog, EmptyState) vão em `components/shared/`
+- Componentes domain-specific ficam em `pages/{domain}/components/`
+- Use `cn()` (clsx + tailwind-merge) para class composition
+
+## Listings — Search + Pagination
+
+Every listing/grid MUST have search and pagination by default. See `pagination-conventions` rule for response types (`PaginationMeta`, `PaginatedResponse<T>`), hook pattern, page pattern, and required shared components (`SearchInput`, `DataTable`, `Pagination`).
+
+## Styling
+
+- Tailwind CSS v4 only (no CSS Modules)
+- Variants via `class-variance-authority`
+- Design tokens as CSS variables in `globals.css`
+- Icons: `lucide-react`
+
+## Forms
+
+- TanStack Form + Zod for validation
+- Zod schemas co-located with the form or in `lib/{domain}/schemas.ts`
+
+## Testing (Vitest)
+
+- Use-cases MUST have `.spec.ts` co-located
+- Hooks: test with `@testing-library/react-hooks` when logic is complex
+- Pages: optional integration tests with `@testing-library/react`
+
+## Checklist — New Feature
+
+1. API functions in `lib/{domain}/api.ts` + keys in `keys.ts`
+2. TanStack hooks in `hooks/{domain}/use-{domain}-queries.ts`
+3. Use-cases in `use-cases/{domain}/` with `.spec.ts`
+4. Page component in `pages/{domain}/{domain}-page.tsx`
+5. Thin route in `app/` importing from `pages/`
+6. Reuse `components/ui/` and `components/shared/`

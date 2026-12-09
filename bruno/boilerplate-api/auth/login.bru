@@ -1,0 +1,31 @@
+meta {
+  name: Auth / Login
+  type: http
+  seq: 11
+  tags: [smoke]
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+}
+
+headers {
+  content-type: application/json
+}
+
+body {
+  {
+    "email": "{{testEmail}}",
+    "password": "{{testPassword}}"
+  }
+}
+
+tests {
+  test("returns HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the authenticated user", function() {
+    expect(res.getBody()).to.have.property("user");
+  });
+}

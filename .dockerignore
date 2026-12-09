@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Build
+dist/
+build/
+.next/
+out/
+.turbo/
+
+# Tests
+coverage/
+.nyc_output/
+
+# Environment (never bake secrets into images)
+.env
+.env.local
+.env.*.local
+.env.prod
+.env.api.prod
+.env.worker.prod
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Git
+.git/
+.gitignore
+.gitattributes
+
+# CI/CD
+.github/
+
+# Logs
+logs/
+*.log
+
+# Temporaries
+tmp/
+temp/
+.cache/
+
+.turbo/
+**/.turbo/
+*.turbo-dev.log

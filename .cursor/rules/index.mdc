@@ -1,0 +1,40 @@
+---
+description: Global project index — always active, links to domain-specific rules
+alwaysApply: true
+---
+
+# Project Conventions Index
+
+## Before You Act
+
+- If the prompt is **vague, ambiguous, or contradictory** — ASK the user before proceeding
+- Don't assume intent when multiple interpretations exist
+- When in doubt, clarify scope, expected behavior, and acceptance criteria
+
+## Convention Rules
+
+| Domain | Rule file | When |
+|--------|-----------|------|
+| Naming | `.cursor/rules/naming-conventions.mdc` | Language, casing, file/folder naming |
+| API (NestJS) | `.cursor/rules/api-conventions.mdc` | Backend endpoints, services, repos, DTOs |
+| Auth | `.cursor/rules/auth-conventions.mdc` | JWT, refresh, guards, use-cases, RBAC cache |
+| Multi-tenancy | `.cursor/rules/multi-tenancy-conventions.mdc` | Tenant scoping, feature entitlements, permissions |
+| DTO Validation | `.cursor/rules/dto-validation-conventions.mdc` | class-validator DTOs, ValidationPipe, transforms |
+| Shared Packages | `.cursor/rules/shared-packages-conventions.mdc` | @repo/domain, @repo/shared, @repo/mail |
+| Queues (BullMQ) | `.cursor/rules/queue-conventions.mdc` | Async jobs, producers, consumers |
+| Web (Next.js) | `.cursor/rules/web-conventions.mdc` | Frontend pages, components, hooks, use-cases |
+| Pagination | `.cursor/rules/pagination-conventions.mdc` | All list endpoints (API + UI) — response format, DTOs, patterns |
+| Architecture | `.cursor/rules/architecture-conventions.mdc` | Monorepo boundaries, modular monolith, package ownership, service extraction |
+
+## Quick Principles
+
+- Pagination on every list endpoint (API + UI)
+- class-validator for API DTOs; Zod for frontend forms
+- Shared code in `@repo/shared` or `@repo/domain`
+- Queues for heavy/async operations — never block the request
+- Deny-by-default RBAC — every route needs `@Public`, `@AllowAuthenticated`, or `@RequirePermission`
+- Tenant-scoped routes use `TenantScopeGuard` + `req.tenantScopeId` (never client-supplied tenant ID)
+- Default to a modular monolith; extract services only for a concrete scaling, deployment, ownership, or data-isolation need
+- Modules communicate through public application services, ports, or typed events — never another module's internal files or tables
+- `@repo/domain` stays framework-agnostic; `@repo/shared` contains serializable cross-app contracts; apps own runtime wiring and persistence
+- Every module has explicit data ownership and should be extractable without moving its business rules into shared infrastructure

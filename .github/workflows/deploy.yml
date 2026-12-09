@@ -1,0 +1,42 @@
+name: deploy
+on:
+  push:
+    branches: ["master"]
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}
+        shell: bash -euo pipefail {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          clean: true
+
+      - name: Prepare environment
+        run: |
+          if [[ ! -f apps/.env.api.prod ]]; then
+            echo "Missing apps/.env.api.prod — copy from apps/.env.api.example"
+            exit 1
+          fi
+          set -a
+          source apps/.env.api.prod
+          set +a
+          echo "NODE_ENV=$NODE_ENV"
+
+      - name: Ensure Docker network
+        run: |
+          NETWORK="${APP_NETWORK_NAME}"
+          docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK"
+
+      - name: Deploy stack
+        run: |
+          docker compose -f docker-compose.prod.yml -f docker-compose.common.yml pull || true
+          docker compose -f docker-compose.prod.yml -f docker-compose.common.yml up -d --build
+
+      - name: Status
+        run: docker compose -f docker-compose.prod.yml -f docker-compose.common.yml ps

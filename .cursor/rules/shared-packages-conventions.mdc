@@ -1,0 +1,121 @@
+---
+description: Shared packages — @repo/domain ports, @repo/shared contracts, @repo/mail adapter
+globs: apps/packages/**
+alwaysApply: false
+---
+
+# Shared Packages Conventions
+
+## Package Map
+
+| Package | Role | Consumed by |
+|---------|------|-------------|
+| `@repo/domain` | Hexagonal ports + types (no runtime deps) | api |
+| `@repo/shared` | Queue names, job payloads, email template contracts | api, worker |
+| `@repo/mail` | Email sending: port, Mailgun adapter, Handlebars renderer | worker |
+
+**Web does not depend on any shared package.**
+
+## Import Pattern
+
+Single barrel export — always import from package root:
+
+```typescript
+import { IUsersRepository, AuthenticatedUser, PERMISSION_KEYS } from '@repo/domain';
+import { EMAIL_QUEUE_NAME, SendEmailJobPayload, EmailTemplateName } from '@repo/shared';
+import { EmailSenderService, MailgunEmailProvider } from '@repo/mail';
+```
+
+No subpath imports (`@repo/domain/user` does not exist).
+
+## `@repo/domain` — Ports & Types
+
+### Repository Ports
+
+Interfaces that API repositories implement:
+
+- `IUsersRepository`, `IProfilesRepository`, `IUserApprovalStatusRepository`
+- `IRefreshTokensRepository`, `IMagicLinkTokensRepository`, `IPasswordResetTokensRepository`
+- `IAuthorizationRepository`
+- `ITenantRepository`
+
+### Auth Types
+
+- `JwtUserClaims` — JWT payload shape
+- `AuthenticatedUser` — hydrated user on request (extends JwtUserClaims + permissions)
+- `UserEffectivePermissions` — cached authz payload
+- `PERMISSION_KEYS` / `PermissionKey` — canonical permission key union
+
+### Domain Records
+
+- `UserRecord`, `ProfileRecord`, `UserWithProfile`
+- `TenantRecord`, `FeatureRecord`, `FeatureWithPermissions`
+- `ApprovalStatus` enum
+
+## `@repo/shared` — Contracts
+
+### Queue Constants
+
+```typescript
+export const EMAIL_QUEUE_NAME = 'email.send';
+export const EMAIL_JOB_SEND = 'send';
+export const EMAIL_JOB_SEND_PLAIN = 'send-plain';
+export const EXAMPLE_QUEUE_NAME = 'example';
+export const EXAMPLE_JOB_SEND = 'send';
+```
+
+### Email Template Contract
+
+```typescript
+export enum EmailTemplateName {
+  MagicLink = 'magic-link',
+  ForgotPassword = 'forgot-password',
+  // ...
+}
+
+export interface SendEmailJobPayload<T extends EmailTemplateName> {
+  to: string;
+  template: T;
+  payload: EmailTemplatePayloadMap[T];
+  subject?: string;
+}
+```
+
+API enqueues typed payloads; worker consumes and delegates to `@repo/mail`.
+
+## `@repo/mail` — Port/Adapter
+
+### Port
+
+```typescript
+export interface EmailProviderPort {
+  send(email: OutboundEmail): Promise<void>;
+}
+```
+
+### Adapter
+
+`MailgunEmailProvider` implements `EmailProviderPort`.
+
+### Orchestration
+
+`EmailSenderService` composes provider + `TemplateRenderer` + subject resolver. Worker wires it via DI token `EMAIL_SENDER`.
+
+### Templates
+
+Handlebars `.hbs` files in `src/templates/`. File name matches `EmailTemplateName` value.
+
+## Adding a New Shared Contract
+
+1. Define type/constant in appropriate `@repo/shared` subdirectory
+2. Re-export from `src/index.ts`
+3. Run `pnpm --filter @repo/shared build` (or let turbo handle it)
+4. Import from consuming app
+
+## Adding a New Email Template
+
+1. Add enum value to `EmailTemplateName` in `@repo/shared`
+2. Define payload interface + add to `EmailTemplatePayloadMap`
+3. Create `.hbs` file in `@repo/mail/src/templates/`
+4. Add subject function in `template-subjects.ts`
+5. Build both packages

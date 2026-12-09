@@ -1,0 +1,145 @@
+---
+description: Pagination & search conventions — response format, DTOs, repository helper, React hook/page patterns
+alwaysApply: true
+---
+
+# Pagination & Search Conventions
+
+Every list endpoint (API) and every listing/grid (Web) MUST support search and pagination.
+
+## Response Format
+
+All paginated list endpoints return:
+
+```json
+{
+  "data": [],
+  "meta": {
+    "currentPage": 1,
+    "perPage": 20,
+    "totalItems": 120,
+    "totalPages": 6
+  }
+}
+```
+
+```typescript
+// lib/api/types.ts (web) | common/dto/ (api)
+interface PaginationMeta {
+  currentPage: number;
+  perPage: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+interface PaginatedResponse<T> {
+  data: T[];
+  meta: PaginationMeta;
+}
+```
+
+## API — DTOs
+
+### GET — Simple list (`ListQueryDto`)
+
+`GET /resource?q=john&page=1&size=20&sort=created_at,desc`
+
+```typescript
+// common/dto/list-query.dto.ts
+export const listQuerySchema = z.object({
+  q: z.string().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  size: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.string().optional(), // "field,asc|desc"
+});
+
+export type ListQueryDto = z.infer<typeof listQuerySchema>;
+```
+
+### POST — Complex search (`SearchQueryDto`)
+
+Use `POST /{resource}/search` when filters are too complex for query params:
+
+```typescript
+// common/dto/search-query.dto.ts
+export const searchQuerySchema = z.object({
+  query: z.string().optional(),
+  filters: z.record(z.unknown()).optional(),
+  sort: z.array(z.object({
+    field: z.string(),
+    order: z.enum(['asc', 'desc']),
+  })).optional(),
+  pagination: z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  }).optional(),
+  fields: z.array(z.string()).optional(),
+});
+
+export type SearchQueryDto = z.infer<typeof searchQuerySchema>;
+```
+
+## API — Repository Helper
+
+```typescript
+async findPaginated(query: ListQueryDto): Promise<PaginatedResponse<MyEntity>> {
+  const [data, total] = await this.repo.findAndCount({
+    skip: (query.page - 1) * query.size,
+    take: query.size,
+    order: this.parseSort(query.sort),
+    where: query.q ? { name: ILike(`%${query.q}%`) } : undefined,
+  });
+
+  return {
+    data,
+    meta: {
+      currentPage: query.page,
+      perPage: query.size,
+      totalItems: total,
+      totalPages: Math.ceil(total / query.size),
+    },
+  };
+}
+```
+
+## Web — Hook Pattern
+
+```typescript
+// hooks/{domain}/use-{domain}-queries.ts
+export function useDomainList(params: ListParams) {
+  return useQuery({
+    queryKey: domainKeys.list(params),
+    queryFn: () => listItems(params),
+    placeholderData: keepPreviousData,
+  });
+}
+```
+
+## Web — Page Pattern
+
+```typescript
+// pages/{domain}/{domain}-page.tsx
+export function DomainPage() {
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [size] = useState(20);
+  const [sort, setSort] = useState("created_at,desc");
+
+  const debouncedSearch = useDebounce(search, 300);
+  const { data, isLoading } = useDomainList({ q: debouncedSearch, page, size, sort });
+
+  return (
+    <>
+      <SearchInput value={search} onChange={setSearch} />
+      <DataTable data={data?.data} loading={isLoading} onSort={setSort} />
+      <Pagination meta={data?.meta} onPageChange={setPage} />
+    </>
+  );
+}
+```
+
+## Web — Required Shared Components (`components/shared/`)
+
+- `SearchInput` — debounced input with search icon
+- `DataTable` — sortable headers, loading state, empty state
+- `Pagination` — page navigation based on `meta`

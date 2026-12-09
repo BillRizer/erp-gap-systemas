@@ -1,0 +1,62 @@
+---
+description: Naming conventions — language, casing, file/folder patterns
+alwaysApply: true
+---
+
+# Naming Conventions
+
+## Language
+
+All code (variables, functions, classes, types, comments) MUST be written in **English**.
+
+**Exception:** Domain terms that have no precise English equivalent stay in their original form to avoid semantic noise.
+
+| Term | Why not translate |
+|------|-------------------|
+| `Boleto` | "billing slip" or "bank slip" lose specificity — Boleto is a distinct Brazilian payment method |
+
+When in doubt, keep the original term and document it in a glossary or comment on first use.
+
+## Casing Rules
+
+| Context | Convention | Example |
+|---------|-----------|---------|
+| Variables, functions, methods | camelCase | `calculateTotal`, `userBalance` |
+| Classes, types, interfaces | PascalCase | `PaymentService`, `BoletoEntity` |
+| Constants (true compile-time) | UPPER_SNAKE_CASE | `MAX_RETRY_COUNT` |
+| SQL columns & tables | snake_case (English) | `created_at`, `boleto_status` |
+| Enum members | PascalCase | `PaymentStatus.Pending` |
+
+## Files & Folders
+
+All file and folder names use **lowercase with hyphens** (kebab-case):
+
+```
+src/modules/boleto-payment/
+├── boleto-payment.module.ts
+├── boleto-payment.controller.ts
+├── boleto-payment.service.ts
+├── dto/
+│   └── create-boleto.dto.ts
+└── entities/
+    └── boleto.entity.ts
+```
+
+```
+// ❌ BAD
+src/modules/BoletoPayment/
+src/modules/boleto_payment/
+create_boleto.dto.ts
+CreateBoleto.dto.ts
+
+// ✅ GOOD
+src/modules/boleto-payment/
+create-boleto.dto.ts
+```
+
+## SQL Migrations & Schema
+
+- Table names: plural snake_case — `boleto_payments`, `user_accounts`
+- Column names: snake_case — `due_date`, `payment_method`
+- Constraints: prefixed — `PK_`, `UQ_`, `FK_`, `IDX_`
+- Always English, even for domain terms (`boleto_status`, not `status_do_boleto`)

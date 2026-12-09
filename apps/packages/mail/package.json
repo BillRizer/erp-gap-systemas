@@ -1,0 +1,20 @@
+{
+  "name": "@repo/mail",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -b && node -e \"require('node:fs').cpSync('src/templates','dist/templates',{recursive:true})\"",
+    "dev": "tsc -b -w"
+  },
+  "dependencies": {
+    "@repo/shared": "workspace:*",
+    "handlebars": "^4.7.8"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^22.10.7",
+    "typescript": "5.5.4"
+  }
+}

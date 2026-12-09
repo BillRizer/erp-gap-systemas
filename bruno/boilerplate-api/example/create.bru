@@ -1,0 +1,35 @@
+meta {
+  name: Example / Create
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{baseUrl}}/example/items
+}
+
+headers {
+  content-type: application/json
+}
+
+body {
+  {
+    "name": "Example item created by Bruno"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 201) {
+    bru.setVar("exampleId", res.getBody().id);
+  }
+}
+
+tests {
+  test("creates an example item and returns HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+
+  test("returns an item ID", function() {
+    expect(res.getBody()).to.have.property("id");
+  });
+}

@@ -1,0 +1,103 @@
+---
+description: Authentication & authorization — JWT cookies, refresh rotation, use-cases, guards, RBAC cache
+globs: apps/apps/api/src/auth/**,apps/apps/api/src/authorization/**
+alwaysApply: false
+---
+
+# Auth Conventions
+
+## Architecture
+
+Cookie-first JWT + opaque refresh token rotation. Permissions loaded per-request from Redis cache (never in JWT).
+
+**Global guard chain** (registered in `app.module.ts`):
+
+```
+ThrottlerGuard → JwtAuthGuard → LoadUserAuthorizationGuard → PermissionGuard
+```
+
+## JWT Strategy
+
+- Access token: signed JWT in `access_token` HttpOnly cookie (15 min TTL)
+- Refresh token: random UUID in `refresh_token` cookie; only SHA-256 hash stored in DB
+- Extraction order: cookie first, then `Authorization: Bearer`
+- JWT claims: `{ sub, email, approvalStatus, tenantId }` — no permissions in token
+
+## Route Decorators
+
+| Decorator | Effect |
+|-----------|--------|
+| `@Public()` | Skips all auth guards |
+| `@AllowAuthenticated()` | Requires valid JWT, no permission check |
+| `@RequirePermission('scope.action')` | Checks permission set (deny-by-default) |
+
+**Missing all three** → `PermissionGuard` throws `ForbiddenException` (deny-by-default).
+
+## Use-Case Pattern
+
+Plain classes (not `@Injectable()`), instantiated in `AuthService` with domain ports:
+
+```typescript
+export class LoginUseCase {
+  constructor(
+    private readonly usersRepo: IUsersRepository,
+    private readonly profilesRepo: IProfilesRepository,
+    private readonly approvalRepo: IUserApprovalStatusRepository,
+    private readonly authzRepo: IAuthorizationRepository,
+  ) {}
+
+  async execute(input: LoginInput): Promise<UserWithProfile> {
+    // throws Error('ERROR_CODE') on failure
+  }
+}
+```
+
+## Error Mapping
+
+Use-cases throw string error codes. `AuthService.mapAuthError()` maps to HTTP exceptions:
+
+| Code | HTTP | Client message |
+|------|------|----------------|
+| `EMAIL_ALIAS_NOT_ALLOWED` | 400 | `Email com alias (+) não é permitido` |
+| `INVALID_CREDENTIALS`, `USER_REJECTED`, `USER_ACCOUNT_DISABLED`, `INVALID_REFRESH_TOKEN` | 401 | `Invalid credentials or session` |
+| (default) | 401 | `Unauthorized` |
+
+Security: many codes collapse to one generic message to prevent enumeration.
+
+## Refresh Rotation
+
+1. Client sends `refresh_token` cookie
+2. Hash cookie value → lookup `refresh_tokens` table
+3. **Revoke** old row (one-time use)
+4. Issue new access JWT + new refresh UUID
+5. Set both cookies
+
+Logout / password change → `revokeAllForUser`.
+
+## Approval Workflow
+
+```typescript
+enum ApprovalStatus { Pending = 'pending', Approved = 'approved', Rejected = 'rejected' }
+```
+
+| Status | Login | Magic link |
+|--------|-------|------------|
+| Pending | Allowed | Blocked (silent) |
+| Approved | Allowed | Allowed |
+| Rejected | 401 | N/A |
+
+## Redis Authz Cache (L1/L2)
+
+- **L1:** in-process `Map` (30s TTL)
+- **L2:** Redis key `authz:user:{id}:effective-permissions` (300s TTL)
+- **Invalidation:** Redis `PUBLISH` on `authz:invalidate` channel; all instances subscribe and clear L1
+- **Trigger:** any mutation to user groups, permissions, tenant features, or user soft-delete
+
+## Adding a New Auth Feature Checklist
+
+1. Add use-case class in `auth/use-cases/`
+2. Add error codes and map in `AuthService.mapAuthError()`
+3. Add DTO in `auth/dto/`
+4. Add route in `auth.controller.ts` with appropriate decorator
+5. If new permission needed → add to `permission-catalog.ts` + `@repo/domain` `PERMISSION_KEYS`
+6. Call `authorizationService.invalidateForUser()` on permission-changing mutations

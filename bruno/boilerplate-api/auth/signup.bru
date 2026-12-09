@@ -1,0 +1,27 @@
+meta {
+  name: Auth / Sign up
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/auth/signup
+}
+
+headers {
+  content-type: application/json
+}
+
+body {
+  {
+    "email": "{{testEmail}}",
+    "password": "{{testPassword}}",
+    "fullName": "{{testFullName}}"
+  }
+}
+
+tests {
+  test("creates the user and returns HTTP 201", function() {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

@@ -1,0 +1,183 @@
+---
+description: BullMQ queue conventions for API producers and Worker consumers
+globs: apps/apps/api/**/queue*.ts,apps/apps/api/**/*queue*.ts,apps/apps/worker/**
+alwaysApply: false
+---
+
+# Queue Conventions (BullMQ + @nestjs/bullmq)
+
+## Architecture
+
+- **API** = producer (enqueues jobs)
+- **Worker** = consumer (processes jobs)
+- **@repo/shared** = queue names, job names, payload interfaces (contract between apps)
+
+## Shared Constants (`packages/shared/src/{domain}/`)
+
+```typescript
+export const MY_QUEUE_NAME = 'domain.action';
+export const MY_JOB_DO_THING = 'do-thing';
+
+export interface DoThingJobPayload {
+  entityId: string;
+  context: string;
+}
+```
+
+- Queue name: `'domain.action'` (dot-separated)
+- Job name constants: `SCREAMING_SNAKE`
+- Payload interfaces: typed, serializable (no class instances)
+
+## API — Producer
+
+### Module
+
+```typescript
+@Module({
+  imports: [
+    BullModule.registerQueue({
+      name: MY_QUEUE_NAME,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: { age: 86400 },
+        removeOnFail: { age: 604800 },
+      },
+    }),
+  ],
+  providers: [MyQueueService, MyService],
+  exports: [MyService],
+})
+export class MyModule {}
+```
+
+### Queue Service (producer)
+
+```typescript
+@Injectable()
+export class MyQueueService {
+  constructor(
+    @InjectQueue(MY_QUEUE_NAME)
+    private readonly queue: Queue<DoThingJobPayload>,
+  ) {}
+
+  enqueue(payload: DoThingJobPayload, options?: { jobId?: string }) {
+    return this.queue.add(MY_JOB_DO_THING, payload, {
+      jobId: options?.jobId,
+    });
+  }
+}
+```
+
+- One queue service per domain
+- Typed `Queue<Payload>`
+- Use `jobId` for idempotency when applicable
+- Don't duplicate `defaultJobOptions` on each `.add()` unless overriding
+
+### Domain Service (facade)
+
+The domain service wraps the queue service with business-level methods:
+
+```typescript
+@Injectable()
+export class MyService {
+  constructor(private readonly queueService: MyQueueService) {}
+
+  async dispatchThing(entityId: string) {
+    await this.queueService.enqueue({ entityId, context: 'batch' });
+  }
+}
+```
+
+## Worker — Consumer
+
+### Processor
+
+```typescript
+@Processor(MY_QUEUE_NAME, {
+  limiter: { max: 10, duration: 1000 },
+})
+export class MyProcessor extends WorkerHost {
+  private readonly logger = new Logger(MyProcessor.name);
+
+  async process(job: Job<DoThingJobPayload>): Promise<void> {
+    if (job.name !== MY_JOB_DO_THING) {
+      this.logger.warn(`Unknown job: ${job.name}`);
+      return;
+    }
+
+    await this.handle(job.data);
+    this.logger.log(`Processed ${job.id}`);
+  }
+
+  private async handle(data: DoThingJobPayload) {
+    // actual work
+  }
+}
+```
+
+- Extend `WorkerHost`, implement `process(job)`
+- Branch on `job.name` for multi-job queues
+- Unknown job names: log warning + return (no retry)
+- Let errors throw naturally — BullMQ retries per `attempts`/`backoff`
+- Use `limiter` to control throughput
+
+### Module
+
+```typescript
+@Module({
+  imports: [
+    BullModule.registerQueue({
+      name: MY_QUEUE_NAME,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: { age: 86400 },
+        removeOnFail: { age: 604800 },
+      },
+    }),
+  ],
+  providers: [MyProcessor, ...dependencies],
+})
+export class MyModule {}
+```
+
+Register module in worker's `AppModule`.
+
+## Job Options Reference
+
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `attempts` | `3` | Max retries |
+| `backoff` | `exponential, 5s` | Retry delay strategy |
+| `removeOnComplete` | `{ age: 86400 }` | Clean completed after 1 day |
+| `removeOnFail` | `{ age: 604800 }` | Clean failed after 7 days |
+| `jobId` | auto | Idempotency key |
+| `limiter` | per processor | Rate limit (max jobs/duration) |
+
+## File Structure
+
+```
+packages/shared/src/{domain}/
+└── queue.constants.ts          # queue name + job names + payload types
+
+apps/api/src/modules/{feature}/
+├── {feature}-queue.service.ts  # producer
+├── {feature}.service.ts        # facade that uses queue service
+└── {feature}.module.ts         # BullModule.registerQueue
+
+apps/worker/src/{domain}/
+├── {domain}.processor.ts       # @Processor + WorkerHost
+├── {domain}.module.ts          # registerQueue + processor + DI
+└── {domain}.tokens.ts          # DI symbols (optional)
+```
+
+## Adding a New Queue Checklist
+
+1. Define constants + payload interface in `packages/shared/src/{domain}/queue.constants.ts`
+2. Export from `packages/shared/src/index.ts`
+3. **API:** create `{feature}-queue.service.ts`, register queue in module, expose via domain service
+4. **Worker:** create `{domain}.processor.ts` extending `WorkerHost`, register in module
+5. Import worker module in `apps/worker/src/app.module.ts`
+6. Mirror `defaultJobOptions` on both sides
+7. Add `.spec.ts` for processor (mock job object) and queue service

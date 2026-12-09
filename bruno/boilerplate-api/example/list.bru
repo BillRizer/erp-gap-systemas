@@ -1,0 +1,16 @@
+meta {
+  name: Example / List
+  type: http
+  seq: 20
+  tags: [smoke]
+}
+
+get {
+  url: {{baseUrl}}/example/items?page=1&limit=20
+}
+
+tests {
+  test("returns HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

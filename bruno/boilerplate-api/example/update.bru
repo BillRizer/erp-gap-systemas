@@ -1,0 +1,25 @@
+meta {
+  name: Example / Update
+  type: http
+  seq: 23
+}
+
+patch {
+  url: {{baseUrl}}/example/items/{{exampleId}}
+}
+
+headers {
+  content-type: application/json
+}
+
+body {
+  {
+    "name": "Example item updated by Bruno"
+  }
+}
+
+tests {
+  test("updates the item and returns HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

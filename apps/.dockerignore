@@ -1,0 +1,72 @@
+# Node modules em todos os níveis
+node_modules/
+**/node_modules/
+
+# Build artifacts
+dist/
+**/dist/
+build/
+**/build/
+.next/
+**/.next/
+out/
+**/out/
+.turbo/
+**/.turbo/
+
+# Cache
+.cache/
+**/.cache/
+.yarn/cache/
+.yarn/install-state.gz
+
+# Testes
+coverage/
+**/coverage/
+.nyc_output/
+**/.nyc_output/
+
+.env
+.env.*
+!.env.example
+!.env.api.*
+!.env.worker.*
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Git
+.git/
+.gitignore
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Telegram sessions (não devem estar no build)
+.telegram-sessions/
+*.session
+*.session-journal
+
+# Temporários
+tmp/
+temp/
+
+# Documentação (exceto README)
+*.md
+!README.md
+
+# Testes
+test/
+**/test/
+*.spec.ts
+*.test.ts
+jest.config.ts

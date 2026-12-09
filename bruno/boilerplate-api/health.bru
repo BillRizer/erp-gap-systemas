@@ -1,0 +1,16 @@
+meta {
+  name: Health — API
+  type: http
+  seq: 1
+  tags: [smoke]
+}
+
+get {
+  url: {{baseUrl}}/
+}
+
+tests {
+  test("returns HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

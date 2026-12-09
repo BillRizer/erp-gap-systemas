@@ -1,0 +1,32 @@
+FROM node:22-alpine
+
+# Instalar dependências (libc6-compat + postgresql-client para wait no entrypoint)
+RUN apk update && apk add --no-cache libc6-compat postgresql-client
+
+# Definir diretório de trabalho
+WORKDIR /app
+
+# Copiar arquivos de configuração do workspace
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY turbo.json ./
+COPY tsconfig.json ./
+
+# Copiar packages
+COPY packages/ ./packages/
+
+# Copiar a aplicação API
+COPY apps/api/ ./apps/api/
+
+COPY .env.api.dev /app/.env
+
+# Instalar todas as dependências
+RUN corepack enable && corepack prepare pnpm@9.15.0 --activate && pnpm install
+
+# Entrypoint: espera Postgres, executa migrations e seeds, depois inicia a API
+RUN chmod +x /app/apps/api/docker-entrypoint.sh
+
+EXPOSE 3000
+
+ENTRYPOINT ["/app/apps/api/docker-entrypoint.sh"]
+CMD ["pnpm", "--filter", "api", "dev"]
+

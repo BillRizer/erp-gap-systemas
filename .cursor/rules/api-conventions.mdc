@@ -1,0 +1,216 @@
+---
+description: NestJS API conventions and patterns for apps/apps/api
+globs: apps/apps/api/**
+alwaysApply: false
+---
+
+# API Conventions (NestJS 11 + TypeORM + PostgreSQL)
+
+## Structure
+
+```
+src/modules/{feature}/
+├── {feature}.module.ts
+├── {feature}.controller.ts
+├── {feature}.service.ts
+├── {feature}.repository.ts
+├── {feature}.controller.spec.ts
+├── {feature}.service.spec.ts
+├── dto/
+│   └── {action}-{resource}.dto.ts
+├── entities/
+├── guards/        (optional)
+└── decorators/    (optional)
+```
+
+## Naming
+
+| Artifact | Convention | Example |
+|----------|-----------|---------|
+| Module | `{Feature}Module` | `ExampleModule` |
+| Controller | `{Scope}{Feature}Controller` | `AdminUsersController` |
+| Service | `{Feature}Service` | `TenantsService` |
+| Repository | `{Feature}Repository` | `ExampleRepository` |
+| Entity | `{Name}Entity` | `UserEntity` |
+| DTO | `{action}-{resource}.dto.ts` | `create-admin-user.dto.ts` |
+| Migration | `{timestamp}-{PascalCase}.ts` | `1700000002000-CreateExampleItems.ts` |
+| Test | `{file}.spec.ts` co-located | `example.service.spec.ts` |
+| Route paths | kebab-case | `admin/users`, `tenant/groups` |
+
+## Module
+
+```typescript
+@Module({
+  imports: [TypeOrmModule.forFeature([MyEntity])],
+  controllers: [MyController],
+  providers: [MyRepository, MyService],
+  exports: [MyService],
+})
+export class MyModule {}
+```
+
+Entities must also be registered in `AppModule`'s `entities` array.
+
+## Controller
+
+- Thin — delegates to service immediately
+- `@Public()` for unauthenticated routes
+- `@AllowAuthenticated()` for auth-only without specific permission
+- `@RequirePermission('feature.action')` for RBAC (deny-by-default)
+- `ParseUUIDPipe` on UUID params
+- `@HttpCode(HttpStatus.NO_CONTENT)` on delete/reset endpoints
+- **Every list endpoint MUST support pagination** (see Pagination section)
+
+```typescript
+@Controller('admin/users')
+export class AdminUsersController {
+  constructor(private readonly service: AdminUsersService) {}
+
+  @Get()
+  @RequirePermission('admin.users.read')
+  list(@Query() query: ListQueryDto) {
+    return this.service.list(query);
+  }
+
+  @Get(':id')
+  @RequirePermission('admin.users.read')
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.findOne(id);
+  }
+}
+```
+
+## Service
+
+- `@Injectable()` — orchestrates logic, throws HTTP exceptions
+- `NotFoundException`, `BadRequestException`, `ForbiddenException` directly
+- For heavy/async operations, dispatch to a queue (see `queue-conventions` rule)
+
+```typescript
+@Injectable()
+export class MyService {
+  constructor(private readonly repository: MyRepository) {}
+
+  async findOne(id: string) {
+    const item = await this.repository.findById(id);
+    if (!item) throw new NotFoundException('Item not found');
+    return item;
+  }
+}
+```
+
+## Repository
+
+- `@Injectable()` + `@InjectRepository(Entity)`
+- Implements domain interfaces from `@repo/domain` when applicable
+- Maps entity → domain record via private `toRecord()` methods
+- Complex queries via `createQueryBuilder` or raw SQL
+
+```typescript
+@Injectable()
+export class MyRepository {
+  constructor(
+    @InjectRepository(MyEntity)
+    private readonly repo: Repository<MyEntity>,
+  ) {}
+
+  findAll() {
+    return this.repo.find({ order: { createdAt: 'DESC' } });
+  }
+}
+```
+
+## DTO (Zod)
+
+- Use `zod` schemas for validation; pipe via `ZodValidationPipe` or NestJS Zod integration
+- Export the schema and the inferred type from the same file
+- Create schemas: all required fields
+- Update schemas: `.partial()` for optional fields
+- `z.transform()` for normalization (e.g. lowercase email)
+- `z.discriminatedUnion()` for conditional payloads
+- Shared schemas in `common/dto/`
+
+```typescript
+import { z } from 'zod';
+
+export const createItemSchema = z.object({
+  name: z.string().min(1).max(255),
+  email: z.string().email().transform((v) => v.toLowerCase()),
+});
+
+export type CreateItemDto = z.infer<typeof createItemSchema>;
+
+export const updateItemSchema = createItemSchema.partial();
+export type UpdateItemDto = z.infer<typeof updateItemSchema>;
+```
+
+## Entity
+
+- `@Entity('snake_case_table')` — DB snake_case, TS camelCase
+- `@PrimaryGeneratedColumn('uuid')`
+- `@Column({ name: 'snake_case' })` mapping to camelCase property
+- `@CreateDateColumn({ name: 'created_at' })` / `@UpdateDateColumn`
+- Relations with explicit `@JoinColumn({ name: 'fk_column' })`
+- `synchronize: false` — schema only via migrations
+
+## Migration
+
+- Raw SQL in `up()` / `down()` via `queryRunner.query()`
+- Constraint naming: `PK_`, `UQ_`, `FK_`, `IDX_` prefixes
+- UUID defaults: `gen_random_uuid()`
+- Cleanup migrations use `DROP TABLE IF EXISTS ... CASCADE`
+
+## Pagination & Search
+
+See `pagination-conventions` rule for the full contract: response format, `ListQueryDto`, `SearchQueryDto`, and repository helper (`findPaginated`).
+
+## Auth & Guards (global chain)
+
+1. `ThrottlerGuard` — rate limiting
+2. `JwtAuthGuard` — cookie-first, then Bearer
+3. `LoadUserAuthorizationGuard` — hydrates RBAC permissions
+4. `PermissionGuard` — enforces decorators (deny-by-default)
+
+New permission keys go in `authorization/permission-catalog.ts`.
+
+## Tests (Vitest)
+
+- Every service, controller, and repository MUST have a `.spec.ts` co-located
+- Use `vitest` + `@nestjs/testing` (`Test.createTestingModule`)
+- Mock repositories/dependencies with `vi.fn()`
+- Name: `describe('{ClassName}')` → `it('should ...')`
+
+```typescript
+import { Test } from '@nestjs/testing';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+describe('MyService', () => {
+  let service: MyService;
+  const mockRepo = { findById: vi.fn() };
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      providers: [
+        MyService,
+        { provide: MyRepository, useValue: mockRepo },
+      ],
+    }).compile();
+    service = module.get(MyService);
+  });
+
+  it('should throw NotFoundException when item missing', async () => {
+    mockRepo.findById.mockResolvedValue(null);
+    await expect(service.findOne('id')).rejects.toThrow(NotFoundException);
+  });
+});
+```
+
+## Adding a Feature Checklist
+
+1. Create `src/modules/{feature}/` with module, controller, service, repository, dto/, entities/
+2. Register entity in module `TypeOrmModule.forFeature` AND `AppModule` entities list
+3. Add migration in `src/migrations/`
+4. Add permission keys to `permission-catalog.ts` if RBAC-protected
+5. Import module in `AppModule`
+6. Add `.spec.ts` tests for service and controller
+7. If async/heavy work needed → dispatch to queue (see `queue-conventions` rule)
